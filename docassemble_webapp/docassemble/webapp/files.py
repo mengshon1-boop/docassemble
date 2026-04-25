@@ -142,6 +142,7 @@ class SavedFile:
         else:
             self.path = os.path.join(self.directory, self.filename)
         if fix:
+            self.fixed = False
             self.fix(must_exist=must_exist)
             if must_exist and not os.path.isfile(self.path):
                 return None
