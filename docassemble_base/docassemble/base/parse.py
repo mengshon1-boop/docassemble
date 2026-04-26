@@ -27,7 +27,7 @@ from itertools import groupby, chain
 import ruamel.yaml
 from jinja2 import ChainableUndefined
 from jinja2.runtime import StrictUndefined, UndefinedError
-from jinja2.exceptions import TemplateError
+from jinja2.exceptions import TemplateError, TemplateSyntaxError
 from jinja2.environment import Environment
 from jinja2 import FileSystemLoader, select_autoescape, TemplateNotFound
 from jinja2 import meta as jinja2meta
@@ -48,7 +48,7 @@ from docassemble.base import __version__ as da_version
 import docassemble.base.filter
 import docassemble.base.pdftk
 import docassemble.base.file_docx
-from docassemble.base.error import DAError, DANotFoundError, MandatoryQuestion, DAErrorNoEndpoint, DAErrorMissingVariable, ForcedNameError, QuestionError, ResponseError, BackgroundResponseError, BackgroundResponseActionError, CommandError, CodeExecute, DAValidationError, ForcedReRun, LazyNameError, DAAttributeError, DAIndexError, DAException, DANameError, DASourceError
+from docassemble.base.error import DAError, DANotFoundError, MandatoryQuestion, DAErrorNoEndpoint, DAErrorMissingVariable, ForcedNameError, QuestionError, ResponseError, BackgroundResponseError, BackgroundResponseActionError, CommandError, CodeExecute, DAValidationError, ForcedReRun, LazyNameError, DAAttributeError, DAIndexError, DAException, DANameError, DASourceError, DADocxTemplateError
 import docassemble.base.functions
 import docassemble.base.util
 from docassemble.base.functions import pickleable_objects, word, get_language, RawValue, get_config, safeyaml, altyaml, prettyyaml
@@ -65,6 +65,40 @@ da_arch = platform.machine()
 standard_types = set(['integer', 'number', 'currency', 'float', 'file', 'files', 'range', 'multiselect', 'checkboxes', 'object_multiselect', 'object_checkboxes', 'user', 'camera', 'environment', 'date', 'datetime', 'time', 'email', 'microphone', 'ml', 'mlarea', 'noyes', 'noyesmaybe', 'noyesradio', 'noyeswide', 'yesno', 'yesnomaybe', 'yesnoradio', 'yesnowide', 'text', 'password', 'object'])
 
 DEBUG = True
+
+
+def _classify_docx_error_parse(exception, template_file):
+    """
+    Classify the type of DOCX template error and extract useful context for parse.py.
+    """
+    error_type = 'render_error'
+    context = {}
+    message = None
+
+    if isinstance(exception, TemplateNotFound):
+        error_type = 'file_not_found'
+        message = "系统无法找到指定的DOCX模板文件，请检查模板文件路径是否正确"
+    elif isinstance(exception, TemplateSyntaxError):
+        error_type = 'syntax_error'
+        message = "模板文件中存在Jinja2语法错误，请检查{{ }}、{% %}等语法标记的使用"
+        if hasattr(exception, 'lineno') and exception.lineno:
+            context['line_number'] = exception.lineno
+        if hasattr(exception, 'name') and exception.name:
+            context['syntax_error_name'] = exception.name
+    elif isinstance(exception, UndefinedError):
+        error_type = 'variable_undefined'
+        message = "模板中引用了未定义的变量，请检查变量名拼写是否正确，或确保变量已在访谈中定义"
+        error_str = str(exception)
+        var_match = nameerror_match.search(error_str)
+        if var_match:
+            context['variable_name'] = var_match.group(1)
+    elif isinstance(exception, TemplateError):
+        error_type = 'render_error'
+        message = "模板渲染过程中发生错误，请检查模板内容和变量数据"
+
+    template_basename = os.path.basename(template_file) if template_file else 'unknown'
+
+    return error_type, template_basename, message, context
 import_core = compile("from docassemble.base.util import objects_from_file, objects_from_structure", '<parse.py global>', 'exec')
 import_util = compile('from docassemble.base.util import *', '<parse.py global>', 'exec')
 import_process_action = compile('from docassemble.base.util import process_action', '<parse.py global>', 'exec')
@@ -5358,16 +5392,40 @@ class Question:
                             the_xml = re.sub(r'({[\%\{].*?[\%\}]})', fix_quotes, the_xml)
                             the_xml = docx_template.patch_xml(the_xml)
                             parsed_content = the_env.parse(the_xml)
-                        except TemplateError as the_error:
-                            if the_error.filename is None:
-                                try:
-                                    the_error.filename = os.path.basename(options['docx_template_file'].path())
-                                except:
-                                    pass
+                        except (TemplateError, UndefinedError) as the_error:
+                            template_file_for_error = the_docx_path
+                            try:
+                                if isinstance(options['docx_template_file'], list):
+                                    template_names = []
+                                    for item in options['docx_template_file']:
+                                        try:
+                                            template_names.append(os.path.basename(item.path()))
+                                        except:
+                                            pass
+                                    template_file_for_error = ', '.join(template_names) if template_names else the_docx_path
+                                else:
+                                    template_file_for_error = os.path.basename(options['docx_template_file'].path())
+                            except:
+                                pass
+
+                            error_type, template_name, message, context = _classify_docx_error_parse(the_error, template_file_for_error)
+
                             if hasattr(the_error, 'lineno') and the_error.lineno is not None:
+                                context['line_number'] = the_error.lineno
                                 line_number = max(the_error.lineno - 4, 0)
-                                the_error.docx_context = map(lambda x: re.sub(r'<[^>]+>', '', x), the_xml.splitlines()[line_number:(line_number + 7)])
-                            raise the_error
+                                context['docx_context'] = list(map(lambda x: re.sub(r'<[^>]+>', '', x), the_xml.splitlines()[line_number:(line_number + 7)]))
+
+                            docx_error = DADocxTemplateError(
+                                error_type=error_type,
+                                template_file=template_name,
+                                original_exception=the_error,
+                                message=message,
+                                context=context
+                            )
+
+                            logmessage(docx_error.get_log_message())
+
+                            raise docx_error
                         for key in jinja2meta.find_undeclared_variables(parsed_content):
                             if not key.startswith('__'):
                                 self.mako_names.add(key)
@@ -7156,15 +7214,26 @@ class Question:
                                 # subdocs = docassemble.base.functions.this_thread.misc.get('docx_subdocs', [])  # Get the subdoc file list
                                 # the_template_docx = the_template.docx
 
-                            except TemplateError as the_error:
-                                if (not hasattr(the_error, 'filename')) or the_error.filename is None:
-                                    docx_paths = []
-                                    for item in attachment['options']['docx_template_file']:
-                                        for subitem in item.paths(the_user_dict=the_user_dict):
-                                            docx_paths.append(os.path.basename(subitem))
-                                    the_error.filename = ', '.join(docx_paths)
-                                # logmessage("TemplateError:\n" + traceback.format_exc())
-                                raise the_error
+                            except (TemplateError, UndefinedError) as the_error:
+                                docx_paths = []
+                                for item in attachment['options']['docx_template_file']:
+                                    for subitem in item.paths(the_user_dict=the_user_dict):
+                                        docx_paths.append(os.path.basename(subitem))
+                                template_file_for_error = ', '.join(docx_paths) if docx_paths else 'unknown'
+
+                                error_type, template_name, message, context = _classify_docx_error_parse(the_error, template_file_for_error)
+
+                                docx_error = DADocxTemplateError(
+                                    error_type=error_type,
+                                    template_file=template_name,
+                                    original_exception=the_error,
+                                    message=message,
+                                    context=context
+                                )
+
+                                logmessage(docx_error.get_log_message())
+
+                                raise docx_error
                             docassemble.base.functions.reset_context()
                             with tempfile.NamedTemporaryFile(prefix="datemp", mode="wb", suffix=".docx", delete=False) as docx_file:
                                 the_template.save(docx_file.name)

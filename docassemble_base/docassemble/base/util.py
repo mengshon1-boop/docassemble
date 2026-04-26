@@ -37,7 +37,7 @@ from PIL import Image, ImageEnhance
 from twilio.rest import Client as TwilioRestClient
 import pycountry
 from jinja2.runtime import UndefinedError
-from jinja2.exceptions import TemplateError
+from jinja2.exceptions import TemplateError, TemplateNotFound, TemplateSyntaxError, UndefinedError as JinjaUndefinedError
 import dateutil
 import dateutil.parser
 import babel.dates
@@ -52,7 +52,7 @@ from docx import Document
 from pikepdf import Pdf
 import google.cloud
 from docassemble.base.config import in_celery, daconfig
-from docassemble.base.error import DAError, DAValidationError, DAIndexError, DAWebError, LazyNameError, DAAttributeError, DAException
+from docassemble.base.error import DAError, DAValidationError, DAIndexError, DAWebError, LazyNameError, DAAttributeError, DAException, DADocxTemplateError
 from docassemble.base.file_docx import include_docx_template
 from docassemble.base.filter import markdown_to_html
 from docassemble.base.functions import alpha, roman, item_label, comma_and_list, get_language, set_language, get_dialect, get_voice, set_country, get_country, word, comma_list, ordinal, ordinal_number, need, nice_number, quantity_noun, possessify, verb_past, verb_present, noun_plural, noun_singular, space_to_underscore, force_ask, force_gather, period_list, name_suffix, currency_symbol, currency, indefinite_article, nodoublequote, capitalize, title_case, url_of, do_you, did_you, does_a_b, did_a_b, were_you, was_a_b, have_you, has_a_b, your, her, his, their, is_word, get_locale, set_locale, update_locale, process_action, url_action, get_info, set_info, get_config, prevent_going_back, qr_code, action_menu_item, from_b64_json, defined, define, value, message, response, json_response, command, single_paragraph, quote_paragraphs, location_returned, location_known, user_lat_lon, interview_url, interview_url_action, interview_url_as_qr, interview_url_action_as_qr, interview_email, get_emails, static_image, action_arguments, action_argument, language_functions, language_function_constructor, get_default_timezone, user_logged_in, interface, user_privileges, user_has_privilege, user_info, current_context, background_action, background_response, background_response_action, background_error_action, us, set_live_help_status, chat_partners_available, phone_number_in_e164, phone_number_formatted, phone_number_is_valid, countries_list, country_name, write_record, read_records, delete_record, variables_as_json, all_variables, server, language_from_browser, device, plain, bold, italic, states_list, state_name, subdivision_type, indent, raw, fix_punctuation, set_progress, get_progress, referring_url, undefine, invalidate, dispatch, yesno, noyes, split, showif, showifdef, phone_number_part, set_parts, log, encode_name, decode_name, interview_list, interview_menu, server_capabilities, session_tags, get_chat_log, get_user_list, get_user_info, set_user_info, get_user_secret, create_user, invite_user, create_session, get_session_variables, set_session_variables, get_question_data, go_back_in_session, manage_privileges, salutation, redact, ensure_definition, forget_result_of, re_run_logic, reconsider, set_title, set_save_status, single_to_double_newlines, CustomDataType, verbatim, add_separators, update_ordinal_numbers, update_ordinal_function, update_language_function, update_nice_numbers, update_word_collection, store_variables_snapshot, get_uid, update_terms, possessify_long, a_in_the_b, its, the, this, these, underscore_to_space, some, set_variables, language_name, run_action_in_session  # noqa: F401 # pylint: disable=unused-import
@@ -10570,10 +10570,54 @@ def prevent_dependency_satisfaction(f):
     return wrapper
 
 
+def _classify_docx_error(exception, template_file):
+    """
+    Classify the type of DOCX template error and extract useful context.
+    """
+    error_type = 'render_error'
+    context = {}
+    message = None
+
+    if isinstance(exception, TemplateNotFound):
+        error_type = 'file_not_found'
+        message = "系统无法找到指定的DOCX模板文件，请检查模板文件路径是否正确"
+    elif isinstance(exception, TemplateSyntaxError):
+        error_type = 'syntax_error'
+        message = "模板文件中存在Jinja2语法错误，请检查{{ }}、{% %}等语法标记的使用"
+        if hasattr(exception, 'lineno') and exception.lineno:
+            context['line_number'] = exception.lineno
+        if hasattr(exception, 'name') and exception.name:
+            context['syntax_error_name'] = exception.name
+    elif isinstance(exception, (UndefinedError, JinjaUndefinedError)):
+        error_type = 'variable_undefined'
+        message = "模板中引用了未定义的变量，请检查变量名拼写是否正确，或确保变量已在访谈中定义"
+        import re
+        error_str = str(exception)
+        var_match = re.search(r"'([^']+)'", error_str)
+        if var_match:
+            context['variable_name'] = var_match.group(1)
+    elif isinstance(exception, TemplateError):
+        error_type = 'render_error'
+        message = "模板渲染过程中发生错误，请检查模板内容和变量数据"
+
+    template_basename = os.path.basename(template_file) if template_file else 'unknown'
+
+    return error_type, template_basename, message, context
+
+
 def assemble_docx(input_file, fields=None, output_path=None, output_format='docx', return_content=False, pdf_options=None, filename=None):
     input_file = path_and_mimetype(input_file)[0]
+    template_file_for_error = input_file
+
     if not (isinstance(input_file, str) and os.path.isfile(input_file)):
-        raise DAError("assemble_docx: input file did not exist")
+        docx_error = DADocxTemplateError(
+            error_type='file_not_found',
+            template_file=os.path.basename(input_file) if input_file else 'unknown',
+            message="指定的DOCX模板文件不存在，请检查文件路径是否正确"
+        )
+        logmessage(docx_error.get_log_message())
+        raise docx_error
+
     if output_format not in ('docx', 'pdf', 'md'):
         raise DAError("assemble_docx: invalid output format")
     if output_path is None:
@@ -10610,10 +10654,27 @@ def assemble_docx(input_file, fields=None, output_path=None, output_format='docx
         the_template_docx = docx_template.docx
         for subdoc in subdocs:
             docassemble.base.file_docx.fix_subdoc(the_template_docx, subdoc)
-    except TemplateError as the_error:
-        if (not hasattr(the_error, 'filename')) or the_error.filename is None:
-            the_error.filename = os.path.basename(input_file)
-            raise the_error
+    except (TemplateError, UndefinedError, JinjaUndefinedError) as the_error:
+        error_type, template_name, message, context = _classify_docx_error(the_error, template_file_for_error)
+
+        if hasattr(the_error, 'docx_context'):
+            context['docx_context'] = the_error.docx_context
+        elif 'the_xml' in dir():
+            if hasattr(the_error, 'lineno') and the_error.lineno:
+                line_number = max(the_error.lineno - 4, 0)
+                context['docx_context'] = list(map(lambda x: re.sub(r'<[^>]+>', '', x), the_xml.splitlines()[line_number:(line_number + 7)]))
+
+        docx_error = DADocxTemplateError(
+            error_type=error_type,
+            template_file=template_name,
+            original_exception=the_error,
+            message=message,
+            context=context
+        )
+
+        logmessage(docx_error.get_log_message())
+
+        raise docx_error
     docassemble.base.functions.reset_context()
     if output_format == 'docx':
         docx_template.save(output_path)
