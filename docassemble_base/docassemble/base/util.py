@@ -10610,11 +10610,13 @@ def assemble_docx(input_file, fields=None, output_path=None, output_format='docx
     template_file_for_error = input_file
 
     if not (isinstance(input_file, str) and os.path.isfile(input_file)):
-        raise DADocxTemplateError(
+        docx_error = DADocxTemplateError(
             error_type='file_not_found',
             template_file=os.path.basename(input_file) if input_file else 'unknown',
             message="指定的DOCX模板文件不存在，请检查文件路径是否正确"
         )
+        logmessage(docx_error.get_log_message())
+        raise docx_error
 
     if output_format not in ('docx', 'pdf', 'md'):
         raise DAError("assemble_docx: invalid output format")
