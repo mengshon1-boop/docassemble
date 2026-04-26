@@ -372,3 +372,79 @@ class DAWebError(Exception):
         for key, val in kwargs.items():
             setattr(self, key, val)
         super().__init__()
+
+
+class DADocxTemplateError(DAError):
+    """
+    Custom exception for DOCX template rendering errors.
+    Provides user-friendly error messages while preserving the original traceback for logging.
+    """
+
+    DOCX_ERROR_TYPES = {
+        'file_not_found': '模板文件不存在',
+        'variable_undefined': '模板变量未定义',
+        'syntax_error': 'Jinja2语法错误',
+        'render_error': '模板渲染失败',
+    }
+
+    def __init__(self, error_type, template_file, original_exception=None, message=None, context=None):
+        self.error_type = error_type
+        self.template_file = template_file
+        self.original_exception = original_exception
+        self.context = context or {}
+        self._original_traceback = None
+
+        if original_exception is not None:
+            import traceback
+            self._original_traceback = traceback.format_exc()
+
+        user_friendly_message = self._build_user_message(message)
+        super().__init__(user_friendly_message)
+
+    def _build_user_message(self, custom_message):
+        error_type_name = self.DOCX_ERROR_TYPES.get(self.error_type, '模板渲染失败')
+        parts = []
+
+        parts.append(f"【{error_type_name}】")
+        parts.append(f"模板文件: {self.template_file}")
+
+        if custom_message:
+            parts.append(f"错误说明: {custom_message}")
+
+        if self.original_exception:
+            original_msg = str(self.original_exception)
+            if original_msg:
+                parts.append(f"原始错误: {original_msg}")
+
+        if self.context and 'variable_name' in self.context:
+            parts.append(f"问题变量: {self.context['variable_name']}")
+
+        if self.context and 'line_number' in self.context:
+            parts.append(f"行号: {self.context['line_number']}")
+
+        if self.context and 'docx_context' in self.context:
+            parts.append("\n相关上下文:")
+            for line in self.context['docx_context']:
+                parts.append(f"  {line}")
+
+        return "\n".join(parts)
+
+    @property
+    def full_traceback(self):
+        return self._original_traceback
+
+    @property
+    def original_error_type(self):
+        if self.original_exception:
+            return type(self.original_exception).__name__
+        return None
+
+    def get_log_message(self):
+        parts = []
+        parts.append(f"DOCX Template Error - Type: {self.error_type}")
+        parts.append(f"Template File: {self.template_file}")
+        if self.original_exception:
+            parts.append(f"Original Exception: {self.original_error_type}: {self.original_exception}")
+        if self._original_traceback:
+            parts.append(f"\nOriginal Traceback:\n{self._original_traceback}")
+        return "\n".join(parts)
