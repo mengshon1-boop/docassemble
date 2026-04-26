@@ -51,7 +51,7 @@ import docassemble.webapp.setup
 from docassemble.webapp.setup import da_version
 import docassemble.base.astparser
 from docassemble.webapp.api_key import encrypt_api_key
-from docassemble.base.error import DAError, DAErrorNoEndpoint, DAErrorMissingVariable, DAErrorCompileError, DAValidationError, DAException, DANotFoundError, DAInvalidFilename, DASourceError
+from docassemble.base.error import DAError, DAErrorNoEndpoint, DAErrorMissingVariable, DAErrorCompileError, DAValidationError, DAException, DANotFoundError, DAInvalidFilename, DASourceError, DADocxTemplateError
 import docassemble.base.functions
 from docassemble.base.functions import get_default_timezone, word, safeyaml, bytesyaml, altyamlstring
 from docassemble.base.save_status import SS_NEW, SS_OVERWRITE, SS_IGNORE
@@ -15766,6 +15766,13 @@ def server_error(the_error):
             errmess = word("There was an error. Please contact the system administrator.")
         the_trace = None
         logmessage(str(the_error))
+    elif isinstance(the_error, DADocxTemplateError):
+        errmess = str(the_error)
+        the_trace = the_error.full_traceback if hasattr(the_error, 'full_traceback') and the_error.full_traceback else None
+        try:
+            logmessage(the_error.get_log_message())
+        except:
+            logmessage("Could not log DOCX template error message")
     elif isinstance(the_error, (DAError, DANotFoundError, DAInvalidFilename)):
         errmess = str(the_error)
         the_trace = None
