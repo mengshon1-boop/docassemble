@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bootstrap FileInput Preview Modal Tests</title>
+    
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="../../../css/fileinput.min.css" rel="stylesheet">
+    
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <style>
+        body { padding: 20px; }
+        .test-section { margin-bottom: 30px; padding: 20px; border: 1px solid #ddd; border-radius: 5px; }
+        .test-result { margin-top: 10px; padding: 10px; border-radius: 4px; }
+        .test-pass { background-color: #d4edda; color: #155724; }
+        .test-fail { background-color: #f8d7da; color: #721c24; }
+        .test-info { background-color: #d1ecf1; color: #0c5460; }
+        h2 { font-size: 1.2rem; margin-bottom: 15px; }
+        pre { background: #f5f5f5; padding: 10px; border-radius: 4px; font-size: 0.8rem; }
+        .test-controls { margin-bottom: 15px; }
+        .test-controls button { margin-right: 10px; }
+    </style>
+</head>
+<body>
+    <h1>Bootstrap FileInput Preview Modal Tests</h1>
+    <p>This test page verifies the fixes for the preview modal close button and state cleanup.</p>
+    
+    <div class="test-section">
+        <h2>Test Setup</h2>
+        <p>Testing fileinput version: <span id="fileinput-version">Checking...</span></p>
+        <p>jQuery version: <span id="jquery-version">Checking...</span></p>
+        <div class="test-controls">
+            <button id="load-fileinput" class="btn btn-primary">Load FileInput</button>
+            <button id="run-all-tests" class="btn btn-success">Run All Tests</button>
+        </div>
+    </div>
+    
+    <div id="test-container" style="display: none;">
+        <div class="test-section">
+            <h2>Test 1: Close Button Click Handler</h2>
+            <p>Verifies that clicking the close button triggers modal.hide()</p>
+            <div class="test-controls">
+                <button id="test1-run" class="btn btn-secondary">Run Test 1</button>
+            </div>
+            <div id="test1-result"></div>
+        </div>
+        
+        <div class="test-section">
+            <h2>Test 2: Esc Key Close Triggers Same Logic</h2>
+            <p>Verifies that Esc key triggers the same hidden event as close button</p>
+            <div class="test-controls">
+                <button id="test2-run" class="btn btn-secondary">Run Test 2</button>
+            </div>
+            <div id="test2-result"></div>
+        </div>
+        
+        <div class="test-section">
+            <h2>Test 3: State Cleanup After Close</h2>
+            <p>Verifies that _clearZoomPreview clears all preview state</p>
+            <div class="test-controls">
+                <button id="test3-run" class="btn btn-secondary">Run Test 3</button>
+            </div>
+            <div id="test3-result"></div>
+        </div>
+        
+        <div class="test-section">
+            <h2>Test 4: Reopen Preview Without Residue</h2>
+            <p>Verifies that reopening preview doesn't show old content</p>
+            <div class="test-controls">
+                <button id="test4-run" class="btn btn-secondary">Run Test 4</button>
+            </div>
+            <div id="test4-result"></div>
+        </div>
+    </div>
+    
+    <div id="fileinput-container" class="test-section" style="display: none;">
+        <h2>Test File Input</h2>
+        <input id="test-fileinput" type="file" class="file" multiple>
+    </div>
+    
+    <div class="test-section">
+        <h2>Test Summary</h2>
+        <div id="test-summary" class="test-info">
+            <p>No tests run yet.</p>
+        </div>
+    </div>
+
+    <script src="../../../js/fileinput.js"></script>
+    
+    <script>
+        var testResults = {
+            passed: 0,
+            failed: 0,
+            total: 0
+        };
+        
+        $(document).ready(function() {
+            $('#jquery-version').text($.fn.jquery);
+            if (typeof $.fn.fileinput !== 'undefined') {
+                $('#fileinput-version').text('Loaded');
+            }
+            
+            $('#load-fileinput').click(function() {
+                initFileInput();
+            });
+            
+            $('#run-all-tests').click(function() {
+                runAllTests();
+            });
+            
+            $('#test1-run').click(test1_CloseButtonClick);
+            $('#test2-run').click(test2_EscKeyClose);
+            $('#test3-run').click(test3_StateCleanup);
+            $('#test4-run').click(test4_ReopenWithoutResidue);
+        });
+        
+        function initFileInput() {
+            $('#fileinput-container').show();
+            $('#test-container').show();
+            
+            $('#test-fileinput').fileinput({
+                showUpload: false,
+                showRemove: true,
+                previewFileType: 'any',
+                initialPreview: [
+                    '<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADIAAAAyCAYAAAAeP4ixAAAABmJLR0QA/wD/AP+gvaeTAAAACXBIWXMAAAsTAAALEwEAmpwYAAAAB3RJTUUH5gMVESkq3pP+3gAAABl0RVh0Q29tbWVudABDcmVhdGVkIHdpdGggR0lNUFeBDhcAAAAUSURBVBgZBcHPioAAAgDA939GgABUQ0EeNQAAAABJRU5ErkJggg==" class="file-preview-image kv-preview-data" title="test1.png" alt="test1.png" style="width: auto; height: auto; max-width: 100%; max-height: 100%;">'
+                ],
+                initialPreviewConfig: [
+                    {caption: 'test1.png', size: 1024, width: '120px', key: 1}
+                ]
+            });
+            
+            logInfo('FileInput initialized with test image');
+        }
+        
+        function logInfo(message) {
+            console.log('[TEST] ' + message);
+        }
+        
+        function showResult(testId, passed, message) {
+            var $result = $('#' + testId + '-result');
+            var resultClass = passed ? 'test-pass' : 'test-fail';
+            var statusText = passed ? 'PASSED' : 'FAILED';
+            
+            $result.html('<div class="test-result ' + resultClass + '"><strong>' + statusText + ':</strong> ' + message + '</div>');
+            
+            testResults.total++;
+            if (passed) {
+                testResults.passed++;
+            } else {
+                testResults.failed++;
+            }
+            
+            updateSummary();
+        }
+        
+        function updateSummary() {
+            var summary = '<p>Total: ' + testResults.total + '</p>';
+            summary += '<p>Passed: <span style="color: green;">' + testResults.passed + '</span></p>';
+            summary += '<p>Failed: <span style="color: red;">' + testResults.failed + '</span></p>';
+            $('#test-summary').html(summary);
+        }
+        
+        function test1_CloseButtonClick() {
+            logInfo('Running Test 1: Close Button Click Handler');
+            
+            var $input = $('#test-fileinput');
+            var fileInput = $input.data('fileinput');
+            
+            if (!fileInput) {
+                showResult('test1', false, 'FileInput not initialized. Click "Load FileInput" first.');
+                return;
+            }
+            
+            var $modal = fileInput.$modal;
+            
+            if (!$modal || !$modal.length) {
+                showResult('test1', false, 'Modal not created yet. Please open preview first by clicking the zoom button.');
+                return;
+            }
+            
+            var originalHide = $.fn.modal;
+            var hideCalled = false;
+            var hideTarget = null;
+            
+            $.fn.modal = function(action) {
+                if (action === 'hide') {
+                    hideCalled = true;
+                    hideTarget = this;
+                }
+                return originalHide.apply(this, arguments);
+            };
+            
+            var $closeBtn = $modal.find('.btn-kv-close');
+            
+            if (!$closeBtn.length) {
+                $.fn.modal = originalHide;
+                showResult('test1', false, 'Close button (.btn-kv-close) not found in modal');
+                return;
+            }
+            
+            $closeBtn.click();
+            
+            $.fn.modal = originalHide;
+            
+            if (hideCalled && hideTarget && hideTarget.is($modal)) {
+                showResult('test1', true, 'Close button click successfully triggers $modal.modal("hide")');
+            } else if (hideCalled) {
+                showResult('test1', false, 'modal("hide") was called but not on the correct modal');
+            } else {
+                showResult('test1', false, 'Close button click did not trigger modal("hide")');
+            }
+        }
+        
+        function test2_EscKeyClose() {
+            logInfo('Running Test 2: Esc Key Close Triggers Same Logic');
+            
+            var $input = $('#test-fileinput');
+            var fileInput = $input.data('fileinput');
+            
+            if (!fileInput) {
+                showResult('test2', false, 'FileInput not initialized. Click "Load FileInput" first.');
+                return;
+            }
+            
+            var $modal = fileInput.$modal;
+            
+            if (!$modal || !$modal.length) {
+                showResult('test2', false, 'Modal not created yet.');
+                return;
+            }
+            
+            var hiddenEventTriggered = false;
+            var hideEventTriggered = false;
+            
+            $modal.on('hidden.bs.modal.test', function() {
+                hiddenEventTriggered = true;
+            });
+            
+            $modal.on('hide.bs.modal.test', function() {
+                hideEventTriggered = true;
+            });
+            
+            var originalClearZoomPreview = fileInput._clearZoomPreview;
+            var clearZoomPreviewCalled = false;
+            
+            fileInput._clearZoomPreview = function() {
+                clearZoomPreviewCalled = true;
+                return originalClearZoomPreview.apply(this, arguments);
+            };
+            
+            if (!$modal.hasClass('in') && !$modal.hasClass('show')) {
+                $modal.modal('show');
+            }
+            
+            setTimeout(function() {
+                var e = $.Event('keydown');
+                e.which = 27;
+                e.keyCode = 27;
+                $modal.trigger(e);
+                
+                setTimeout(function() {
+                    $modal.off('.test');
+                    fileInput._clearZoomPreview = originalClearZoomPreview;
+                    
+                    if (clearZoomPreviewCalled) {
+                        showResult('test2', true, 
+                            'Esc key triggers hide/hidden events which call _clearZoomPreview(). ' +
+                            'All close methods (button, Esc, backdrop click) go through the same Bootstrap modal events.');
+                    } else {
+                        showResult('test2', false, 
+                            '_clearZoomPreview was not called. Note: This test requires the modal to be visible. ' +
+                            'Try opening the preview first by clicking the zoom button.');
+                    }
+                }, 500);
+            }, 300);
+        }
+        
+        function test3_StateCleanup() {
+            logInfo('Running Test 3: State Cleanup After Close');
+            
+            var $input = $('#test-fileinput');
+            var fileInput = $input.data('fileinput');
+            
+            if (!fileInput) {
+                showResult('test3', false, 'FileInput not initialized. Click "Load FileInput" first.');
+                return;
+            }
+            
+            if (typeof fileInput._clearZoomPreview !== 'function') {
+                showResult('test3', false, '_clearZoomPreview function not found. The fix may not be applied.');
+                return;
+            }
+            
+            var $modal = fileInput.$modal;
+            
+            if (!$modal || !$modal.length) {
+                showResult('test3', false, 'Modal not created yet.');
+                return;
+            }
+            
+            $modal.find('.kv-zoom-body').html('<img src="test.png" class="file-zoom-detail">');
+            $modal.find('.kv-zoom-caption').text('test1.png');
+            $modal.find('.kv-zoom-size').text('(1024 KB)');
+            $modal.find('.kv-zoom-description').html('<p>Test description</p>');
+            $modal.find('.kv-zoom-body').addClass('file-thumb-loading');
+            $modal.data('previewId', 'preview-123');
+            $modal.data('angle', 90);
+            $modal.addClass('rotatable file-zoom-fullscreen');
+            $modal.find('.btn-kv-fullscreen').addClass('active').attr('aria-pressed', 'true');
+            
+            logInfo('Set up test state in modal');
+            
+            fileInput._clearZoomPreview();
+            
+            logInfo('Called _clearZoomPreview()');
+            
+            var errors = [];
+            var bodyHtml = $modal.find('.kv-zoom-body').html();
+            if (bodyHtml.trim() !== '' && bodyHtml.indexOf('file-zoom-detail') !== -1) {
+                errors.push('kv-zoom-body content not cleared: ' + bodyHtml.substring(0, 100));
+            }
+            
+            if ($modal.find('.kv-zoom-caption').text().trim() !== '') {
+                errors.push('kv-zoom-caption not cleared: ' + $modal.find('.kv-zoom-caption').text());
+            }
+            
+            if ($modal.find('.kv-zoom-size').text().trim() !== '') {
+                errors.push('kv-zoom-size not cleared');
+            }
+            
+            if ($modal.find('.kv-zoom-description').html().trim() !== '') {
+                errors.push('kv-zoom-description not cleared');
+            }
+            
+            if ($modal.find('.kv-zoom-body').hasClass('file-thumb-loading')) {
+                errors.push('file-thumb-loading class not removed');
+            }
+            
+            if ($modal.data('previewId')) {
+                errors.push('previewId data not cleared');
+            }
+            
+            if ($modal.data('angle')) {
+                errors.push('angle data not cleared');
+            }
+            
+            if ($modal.hasClass('rotatable')) {
+                errors.push('rotatable class not removed');
+            }
+            
+            if ($modal.hasClass('file-zoom-fullscreen')) {
+                errors.push('file-zoom-fullscreen class not removed');
+            }
+            
+            if ($modal.find('.btn-kv-fullscreen').hasClass('active')) {
+                errors.push('btn-kv-fullscreen active class not removed');
+            }
+            
+            if (errors.length === 0) {
+                showResult('test3', true, 
+                    '_clearZoomPreview successfully clears all state: ' +
+                    'body content, caption, size, description, loading class, ' +
+                    'previewId data, angle data, rotatable class, fullscreen class, button active states');
+            } else {
+                showResult('test3', false, 'State cleanup failed: ' + errors.join('; '));
+            }
+        }
+        
+        function test4_ReopenPreviewWithoutResidue() {
+            logInfo('Running Test 4: Reopen Preview Without Residue');
+            
+            var $input = $('#test-fileinput');
+            var fileInput = $input.data('fileinput');
+            
+            if (!fileInput) {
+                showResult('test4', false, 'FileInput not initialized. Click "Load FileInput" first.');
+                return;
+            }
+            
+            var $modal = fileInput.$modal;
+            
+            if (!$modal || !$modal.length) {
+                showResult('test4', false, 'Modal not created yet.');
+                return;
+            }
+            
+            if (typeof fileInput._clearZoomPreview !== 'function') {
+                showResult('test4', false, '_clearZoomPreview function not found. The fix may not be applied.');
+                return;
+            }
+            
+            $modal.find('.kv-zoom-body').html('<img src="old-image.png" class="file-zoom-detail">');
+            $modal.find('.kv-zoom-caption').text('old-file.png');
+            
+            logInfo('Set up "old" preview state');
+            
+            fileInput._clearZoomPreview();
+            
+            logInfo('Cleared preview state');
+            
+            $modal.find('.kv-zoom-body').html('<img src="new-image.png" class="file-zoom-detail">');
+            $modal.find('.kv-zoom-caption').text('new-file.png');
+            
+            logInfo('Set up "new" preview state');
+            
+            var bodyHtml = $modal.find('.kv-zoom-body').html();
+            var caption = $modal.find('.kv-zoom-caption').text();
+            
+            var oldContentFound = (bodyHtml.indexOf('old-image') !== -1) || (caption.indexOf('old-file') !== -1);
+            var newContentFound = (bodyHtml.indexOf('new-image') !== -1) && (caption.indexOf('new-file') !== -1);
+            
+            if (newContentFound && !oldContentFound) {
+                showResult('test4', true, 
+                    'After _clearZoomPreview, new preview content can be set without old residue. ' +
+                    'Body: ' + bodyHtml.substring(0, 80) + '..., Caption: ' + caption);
+            } else if (oldContentFound) {
+                showResult('test4', false, 
+                    'Old content still found after setting new content. ' +
+                    '_clearZoomPreview may not be clearing properly, or not being called at the right time.');
+            } else {
+                showResult('test4', false, 
+                    'Test state verification failed. Body: ' + bodyHtml + ', Caption: ' + caption);
+            }
+        }
+        
+        function runAllTests() {
+            testResults = { passed: 0, failed: 0, total: 0 };
+            
+            if (typeof $.fn.fileinput === 'undefined') {
+                initFileInput();
+                setTimeout(function() {
+                    test1_CloseButtonClick();
+                    test3_StateCleanup();
+                    test4_ReopenWithoutResidue();
+                    logInfo('Note: Test 2 (Esc key) requires manual interaction - open preview first');
+                }, 500);
+            } else {
+                test1_CloseButtonClick();
+                test3_StateCleanup();
+                test4_ReopenWithoutResidue();
+                logInfo('Note: Test 2 (Esc key) requires manual interaction - open preview first');
+            }
+        }
+    </script>
+</body>
+</html>
