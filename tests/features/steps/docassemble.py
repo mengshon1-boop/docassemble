@@ -685,3 +685,125 @@ def close_tab(context):
 @step(r'I scroll to the bottom')
 def scroll_bottom(context):
     context.browser.execute_script("window.scrollTo(0,document.body.scrollHeight)")
+
+
+@step(r'I click the zoom button to open preview')
+def click_zoom_button(context):
+    do_wait(context)
+    try:
+        zoom_button = WebDriverWait(context.browser, 10).until(
+            EC.element_to_be_clickable((By.CSS_SELECTOR, ".kv-file-zoom"))
+        )
+        zoom_button.click()
+    except:
+        zoom_button = context.browser.find_element(By.CSS_SELECTOR, ".kv-file-zoom")
+        context.browser.execute_script("arguments[0].click();", zoom_button)
+    context.browser.wait_for_it()
+
+
+@step(r'the preview modal should be visible')
+def preview_modal_visible(context):
+    do_wait(context)
+    modal = context.browser.find_element(By.CSS_SELECTOR, ".file-zoom-dialog")
+    assert modal.is_displayed(), "Preview modal is not visible"
+
+
+@step(r'I click the preview close button')
+def click_preview_close_button(context):
+    do_wait(context)
+    try:
+        close_button = WebDriverWait(context.browser, 10).until(
+            EC.element_to_be_clickable((By.CSS_SELECTOR, ".btn-kv-close"))
+        )
+        close_button.click()
+    except:
+        close_button = context.browser.find_element(By.CSS_SELECTOR, ".btn-kv-close")
+        context.browser.execute_script("arguments[0].click();", close_button)
+    context.browser.wait_for_it()
+
+
+@step(r'the preview modal should be hidden')
+def preview_modal_hidden(context):
+    do_wait(context)
+    modal = context.browser.find_element(By.CSS_SELECTOR, ".file-zoom-dialog")
+    assert not modal.is_displayed() or "in" not in modal.get_attribute("class"), "Preview modal is still visible"
+
+
+@step(r'the preview content should be cleared')
+def preview_content_cleared(context):
+    do_wait(context)
+    modal = context.browser.find_element(By.CSS_SELECTOR, ".file-zoom-dialog")
+    kv_zoom_body = modal.find_element(By.CSS_SELECTOR, ".kv-zoom-body")
+    kv_zoom_caption = modal.find_element(By.CSS_SELECTOR, ".kv-zoom-caption")
+    body_html = kv_zoom_body.get_attribute("innerHTML")
+    caption_text = kv_zoom_caption.text
+    assert body_html.strip() == "" or "file-zoom-detail" not in body_html, f"Preview body content not cleared: {body_html[:100]}"
+
+
+@step(r'I press the Esc key')
+def press_esc_key(context):
+    do_wait(context)
+    from selenium.webdriver.common.keys import Keys
+    actions = ActionChains(context.browser)
+    actions.send_keys(Keys.ESCAPE).perform()
+    context.browser.wait_for_it()
+
+
+@step(r'I capture the preview content as "(?P<name>[^"]+)"')
+def capture_preview_content(context, name):
+    do_wait(context)
+    if not hasattr(context, 'captured_previews'):
+        context.captured_previews = {}
+    modal = context.browser.find_element(By.CSS_SELECTOR, ".file-zoom-dialog")
+    kv_zoom_body = modal.find_element(By.CSS_SELECTOR, ".kv-zoom-body")
+    kv_zoom_caption = modal.find_element(By.CSS_SELECTOR, ".kv-zoom-caption")
+    context.captured_previews[name] = {
+        'body_html': kv_zoom_body.get_attribute("innerHTML"),
+        'caption_text': kv_zoom_caption.text
+    }
+
+
+@step(r'the current preview content should be different from "(?P<name>[^"]+)"')
+def compare_preview_content(context, name):
+    do_wait(context)
+    assert hasattr(context, 'captured_previews'), "No captured previews found"
+    assert name in context.captured_previews, f"Captured preview '{name}' not found"
+    
+    modal = context.browser.find_element(By.CSS_SELECTOR, ".file-zoom-dialog")
+    kv_zoom_body = modal.find_element(By.CSS_SELECTOR, ".kv-zoom-body")
+    kv_zoom_caption = modal.find_element(By.CSS_SELECTOR, ".kv-zoom-caption")
+    
+    current_body = kv_zoom_body.get_attribute("innerHTML")
+    current_caption = kv_zoom_caption.text
+    captured = context.captured_previews[name]
+    
+    assert current_body != captured['body_html'] or current_caption != captured['caption_text'], \
+        f"Preview content should be different from '{name}'"
+
+
+@step(r'the preview should not contain "(?P<text>[^"]+)"')
+def preview_should_not_contain(context, text):
+    do_wait(context)
+    modal = context.browser.find_element(By.CSS_SELECTOR, ".file-zoom-dialog")
+    modal_html = modal.get_attribute("innerHTML")
+    assert text not in modal_html, f"Preview should not contain '{text}'"
+
+
+@step(r'I click the zoom button for the second file')
+def click_second_zoom_button(context):
+    do_wait(context)
+    try:
+        zoom_buttons = WebDriverWait(context.browser, 10).until(
+            EC.presence_of_all_elements_located((By.CSS_SELECTOR, ".kv-file-zoom"))
+        )
+        if len(zoom_buttons) >= 2:
+            zoom_buttons[1].click()
+        else:
+            zoom_buttons[0].click()
+    except:
+        zoom_buttons = context.browser.find_elements(By.CSS_SELECTOR, ".kv-file-zoom")
+        if len(zoom_buttons) >= 2:
+            context.browser.execute_script("arguments[0].click();", zoom_buttons[1])
+        else:
+            context.browser.execute_script("arguments[0].click();", zoom_buttons[0])
+    context.browser.wait_for_it()
