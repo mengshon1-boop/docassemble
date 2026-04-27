@@ -3299,6 +3299,9 @@
 		if (event == "hide") {
 			$modal.data('angle', 0);
 		}
+		if (event == "hidden") {
+			self._clearZoomPreview();
+		}
         var $btnFull = $modal.find(".btn-fullscreen"),
           $btnBord = $modal.find(".btn-borderless");
         if ($modal.data("fileinputPluginId") === self.$element.attr("id")) {
@@ -3318,6 +3321,22 @@
           }
         }
       });
+    },
+    _clearZoomPreview: function () {
+      var self = this,
+        $modal = self.$modal;
+      if (!$modal || !$modal.length) {
+        return;
+      }
+      $h.setHtml($modal.find(".kv-zoom-body"), "");
+      $h.setHtml($modal.find(".kv-zoom-caption"), "");
+      $h.setHtml($modal.find(".kv-zoom-size"), "");
+      $h.setHtml($modal.find(".kv-zoom-description"), "");
+      $modal.find(".kv-zoom-body").removeClass("file-thumb-loading");
+      $modal.removeData("previewId");
+      $modal.removeData("angle");
+      $modal.removeClass("rotatable file-zoom-fullscreen");
+      $modal.find(".btn-kv-fullscreen, .btn-kv-borderless").removeClass("active").attr("aria-pressed", "false");
     },
     _initZoom: function () {
       var self = this,
@@ -3555,6 +3574,9 @@
           });
         }
         $modal.focus();
+      });
+      self._handler($modal.find(".btn-kv-close"), "click", function () {
+        $modal.modal("hide");
       });
       self._handler($modal, "keydown", function (e) {
         var key = e.which || e.keyCode,
